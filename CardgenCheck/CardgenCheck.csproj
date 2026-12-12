@@ -1,0 +1,79 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      Cardgen 编译校验项目 —— 它不产出可玩的 mod，只做一件事：把 Cardgen/ 下那两个文件
+      对着真 AutoAnthony.dll 编译一遍。文档里的签名/参数名/重载写错，这里就编不过。
+
+      刻意独立于 Sts2ModExamples.csproj：
+        1) 本仓库的产物契约是「纯原生，只靠 sts2.dll + 0Harmony.dll」。cardgen 这批 API
+           全在第三方工坊 mod 里，不能让它混进主项目的 AssemblyRef —— 否则主 DLL 会带一条
+           对 AutoAnthony 的引用，纯原生就成了空话。
+        2) 这个项目从不 CopyToModsFolder、不参与 CI，找不到 AutoAnthony.dll 就整体跳过。
+
+      用法：dotnet build CardgenCheck/CardgenCheck.csproj -v m
+            （找不到 AutoAnthony.dll 时输出「跳过」并成功退出，不制造假绿）
+    -->
+
+    <Import Project="..\Sts2PathDiscovery.props" />
+
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <!-- 校验项目不是交付物：不产出部署副本 -->
+        <CopyToModsFolderOnBuild>false</CopyToModsFolderOnBuild>
+    </PropertyGroup>
+
+    <!-- 主项目会把仓库根下所有 *.cs 卷进编译，显式排除本目录 -->
+    <ItemGroup>
+        <Compile Remove="..\Sts2ModExamplesCode\**\*.cs" />
+        <Compile Remove="..\MainFile.cs" />
+    </ItemGroup>
+
+    <PropertyGroup>
+        <!-- 工坊目录 = <Steam 库根>/workshop/content/2868840/<publishedfileid>。
+             库根优先从实际找到游戏的那条路径反推（Sts2Path 可能是注册表路径而非默认 Steam 库），
+             再退回 SteamLibraryPath / AutoSteamPath。 -->
+        <AutoAnthonyDir Condition="'$(AutoAnthonyDir)' == '' and Exists('$(Sts2Path)/../../workshop/content/2868840/3786611028/AutoAnthony.dll')">$(Sts2Path)/../../workshop/content/2868840/3786611028</AutoAnthonyDir>
+        <AutoAnthonyDir Condition="'$(AutoAnthonyDir)' == '' and Exists('$(SteamLibraryPath)/workshop/content/2868840/3786611028/AutoAnthony.dll')">$(SteamLibraryPath)/workshop/content/2868840/3786611028</AutoAnthonyDir>
+        <AutoAnthonyDir Condition="'$(AutoAnthonyDir)' == '' and Exists('$(AutoSteamPath)/workshop/content/2868840/3786611028/AutoAnthony.dll')">$(AutoSteamPath)/workshop/content/2868840/3786611028</AutoAnthonyDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="0Harmony">
+            <HintPath>$(Sts2DataDir)/0Harmony.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="sts2">
+            <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="GodotSharp">
+            <HintPath>$(Sts2DataDir)/GodotSharp.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup Condition="Exists('$(AutoAnthonyDir)/AutoAnthony.dll')">
+        <Reference Include="AutoAnthony">
+            <HintPath>$(AutoAnthonyDir)/AutoAnthony.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <!-- 找不到 AutoAnthony 时整体跳过：不留假绿，也不报错 -->
+    <ItemGroup Condition="!Exists('$(AutoAnthonyDir)/AutoAnthony.dll')">
+        <Compile Remove="**\*.cs" />
+    </ItemGroup>
+
+    <Target Name="ReportCardgenCheck" BeforeTargets="CoreCompile">
+        <Message Condition="Exists('$(AutoAnthonyDir)/AutoAnthony.dll')" Importance="high"
+                 Text="[cardgen-check] 已找到 AutoAnthony.dll（$(AutoAnthonyDir)）→ 真编译校验参与构建" />
+        <Message Condition="!Exists('$(AutoAnthonyDir)/AutoAnthony.dll')" Importance="high"
+                 Text="[cardgen-check] 未找到 AutoAnthony.dll → 跳过（未装工坊 mod；这不等于验证通过）" />
+    </Target>
+
+</Project>
